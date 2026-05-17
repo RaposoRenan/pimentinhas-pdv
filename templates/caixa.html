@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+{% block title %}Caixa{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h4 class="mb-0"><i class="bi bi-cash-stack me-2"></i>Caixa</h4>
+  <button class="btn btn-outline-secondary btn-sm" onclick="carregarMesas()">
+    <i class="bi bi-arrow-clockwise"></i> Atualizar
+  </button>
+</div>
+<p class="text-muted small mb-2">Clique em uma mesa ocupada para ver a conta.</p>
+<div id="grade-mesas" class="row g-2"></div>
+
+<!-- Modal da conta -->
+<div class="modal fade" id="modalConta" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="modalContaTitulo">Conta</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body" id="modal-conta-body">Carregando...</div>
+      <div class="modal-footer flex-column align-items-stretch">
+        <form id="form-pagamento">
+          <div class="row g-2 align-items-end">
+            <div class="col-sm-4">
+              <label class="form-label small fw-semibold">Forma de Pagamento</label>
+              <select id="forma-pagamento" class="form-select form-select-sm" onchange="toggleTroco()">
+                <option value="pix">PIX</option>
+                <option value="cartao_debito">Cartão Débito</option>
+                <option value="cartao_credito">Cartão Crédito</option>
+                <option value="dinheiro">Dinheiro</option>
+              </select>
+            </div>
+            <div class="col-sm-3" id="campo-recebido" style="display:none">
+              <label class="form-label small fw-semibold">Valor Recebido (R$)</label>
+              <input type="number" id="valor-recebido" step="0.01" min="0"
+                class="form-control form-control-sm" oninput="calcularTroco()">
+            </div>
+            <div class="col-sm-3" id="campo-troco" style="display:none">
+              <label class="form-label small fw-semibold">Troco</label>
+              <input type="text" id="valor-troco" class="form-control form-control-sm bg-light fw-bold" readonly>
+            </div>
+            <div class="col-sm-2">
+              <button type="submit" class="btn btn-success w-100">
+                <i class="bi bi-check-lg"></i> Fechar
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let mesaAtual = null;
+let totalAtual = 0;
+const modalConta = new bootstrap.Modal(document.getElementById('modalConta'));
+
+const toast = (msg, tipo = 'success') => {
+  const el = Object.assign(document.createElement('div'), {
+    className: `alert alert-${tipo} position-fixed bottom-0 end-0 m-3 shadow`,
+    textContent: msg,
+    style: 'z-index:9999; min-width:260px'
+  });
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 3500);
+};
+
+async function carregarMesas() {
+  const res = await fetch('/api/mesas');
+  const mesas = await res.json();
+  document.getElementById('grade-mesas').innerHTML = mesas.map(m => `
+    <div class="col-6 col-sm-4 col-md-3 col-lg-2">
+      <button
+        class="btn w-100 py-3 ${m.status === 'ocupada' ? 'btn-danger' : 'btn-outline-secondary'}"
+        ${m.status !== 'ocupada' ? 'disabled' : `onclick="abrirConta(${m.numero})"`}>
+        <div class="fw-bold fs-5">Mesa ${m.numero}</div>
+        <small>${m.status === 'ocupada'
+          ? 'R$ ' + m.total_aberto.toFixed(2).replace('.', ',')
+          : 'Livre'}</small>
+      </button>
+    </div>`).join('');
+}
+
+async function abrirConta(numero) {
+  mesaAtual = numero;
+  document.getElementById('modalContaTitulo').textContent = `Conta — Mesa ${numero}`;
+  document.getElementById('modal-conta-body').innerHTML = '<div class="text-center p-3 text-muted">Carregando...</div>';
+  modalConta.show();
+
+  const res = await fetch(`/api/caixa/mesa/${numero}`);
+  const d = await res.json();
+  totalAtual = d.valor_total || 0;
+
+  if (!d.itens || !d.itens.length) {
+    document.getElementById('modal-conta-body').innerHTML =
+      '<p class="text-muted text-center">Nenhum item em aberto para esta mesa.</p>';
+    return;
+  }
+
+  document.getElementById('modal-conta-body').innerHTML = `
+    <table class="table table-sm table-hover">
+      <thead class="table-light">
+        <tr>
+          <th>Item</th>
+          <th class="text-center">Qtd</th>
+          <th class="text-end">Unit.</th>
+          <th class="text-end">Subtotal</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${d.itens.map(i => `
+          <tr>
+            <td>${i.nome}</td>
+            <td class="text-center">${i.quantidade}</td>
+            <td class="text-end">R$ ${i.preco_unitario.toFixed(2).replace('.', ',')}</td>
+            <td class="text-end">R$ ${i.subtotal.toFixed(2).replace('.', ',')}</td>
+          </tr>`).join('')}
+      </tbody>
+      <tfoot class="fw-bold table-danger">
+        <tr>
+          <td colspan="3" class="text-end">TOTAL</td>
+          <td class="text-end fs-5">R$ ${totalAtual.toFixed(2).replace('.', ',')}</td>
+        </tr>
+      </tfoot>
+    </table>
+    <small class="text-muted">${d.num_pedidos} pedido(s) em aberto</small>`;
+}
+
+function toggleTroco() {
+  const ehDinheiro = document.getElementById('forma-pagamento').value === 'dinheiro';
+  document.getElementById('campo-recebido').style.display = ehDinheiro ? '' : 'none';
+  document.getElementById('campo-troco').style.display = ehDinheiro ? '' : 'none';
+  if (ehDinheiro) document.getElementById('valor-recebido').value = '';
+}
+
+function calcularTroco() {
+  const recebido = parseFloat(document.getElementById('valor-recebido').value) || 0;
+  const troco = recebido - totalAtual;
+  const el = document.getElementById('valor-troco');
+  if (troco >= 0) {
+    el.value = 'R$ ' + troco.toFixed(2).replace('.', ',');
+    el.classList.remove('text-danger');
+    el.classList.add('text-success');
+  } else {
+    el.value = 'Insuficiente';
+    el.classList.remove('text-success');
+    el.classList.add('text-danger');
+  }
+}
+
+document.getElementById('form-pagamento').addEventListener('submit', async e => {
+  e.preventDefault();
+  const forma = document.getElementById('forma-pagamento').value;
+  const body = { forma_pagamento: forma };
+
+  if (forma === 'dinheiro') {
+    const rec = parseFloat(document.getElementById('valor-recebido').value);
+    if (!rec || rec < totalAtual) {
+      toast('Valor recebido menor que o total.', 'danger');
+      return;
+    }
+    body.valor_recebido = rec;
+  }
+
+  const res = await fetch(`/api/caixa/fechar/${mesaAtual}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  const d = await res.json();
+  toast(d.mensagem || d.detail, res.ok ? 'success' : 'danger');
+  if (res.ok) { modalConta.hide(); carregarMesas(); }
+});
+
+carregarMesas();
+
+// Atualiza a grade de mesas ao receber eventos WebSocket
+const protocolo = location.protocol === 'https:' ? 'wss' : 'ws';
+const ws = new WebSocket(`${protocolo}://${location.host}/ws?room=caixa`);
+ws.onmessage = e => {
+  const d = JSON.parse(e.data);
+  if (['mesa_liberada', 'novo_pedido', 'pedido_cancelado'].includes(d.evento)) carregarMesas();
+};
+</script>
+{% endblock %}

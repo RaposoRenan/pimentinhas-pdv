@@ -190,21 +190,14 @@ async def criar_pedido(dados: PedidoCreate, db: Session = Depends(get_db)):
     _background_tasks.add(task)
     task.add_done_callback(_background_tasks.discard)   # remove do set ao terminar
 
-    # ── Notifica a cozinha via WebSocket ──
-    await manager.broadcast(
+    # ── Notifica todas as telas via WebSocket ──
+    await manager.broadcast_todos(
         {
             "evento":      "novo_pedido",
             "pedido_id":   pedido.id,
             "mesa_numero": dados.mesa_numero,
             "itens":       itens_para_impressao,
-        },
-        room="cozinha",
-    )
-
-    # Notifica o admin também
-    await manager.broadcast(
-        {"evento": "novo_pedido", "pedido_id": pedido.id, "mesa_numero": dados.mesa_numero},
-        room="admin",
+        }
     )
 
     return {

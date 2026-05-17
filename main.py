@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
@@ -14,6 +15,7 @@ from routers.caixa import router as caixa_router
 from routers.mesas import router as mesas_router
 from routers.pedidos import router as pedidos_router
 from routers.admin_router import router as admin_router
+from routers.relatorios import router as relatorios_router
 from routers.usuarios import router as usuarios_router
 from seed_data import seed
 from services.auth import get_sessao_info, get_user_id_sessao, PERFIL_PAGINAS
@@ -23,6 +25,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 logger = logging.getLogger(__name__)
 
 _PUBLIC_PATHS = {"/login", "/logout"}
+_PUBLIC_PREFIXES = ("/static",)
 
 
 @asynccontextmanager
@@ -34,12 +37,14 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Pimentinhas Lanches", lifespan=lifespan)
 
+app.mount("/static", StaticFiles(directory="static"), name="static")
+
 
 # ── Auth middleware ────────────────────────────────────────────────────────────
 
 @app.middleware("http")
 async def auth_middleware(request: Request, call_next):
-    if request.url.path in _PUBLIC_PATHS:
+    if request.url.path in _PUBLIC_PATHS or request.url.path.startswith(_PUBLIC_PREFIXES):
         return await call_next(request)
 
     token = request.cookies.get("session")
@@ -70,6 +75,7 @@ app.include_router(mesas_router)
 app.include_router(pedidos_router)
 app.include_router(caixa_router)
 app.include_router(admin_router)
+app.include_router(relatorios_router)
 app.include_router(usuarios_router)
 
 
@@ -122,6 +128,14 @@ def caixa_page(request: Request, db: Session = Depends(get_db)):
     if not user or user.perfil not in ("admin", "caixa"):
         return RedirectResponse(PERFIL_PAGINAS.get(user.perfil, "/login") if user else "/login", status_code=302)
     return templates.TemplateResponse(request, "caixa.html")
+
+
+@app.get("/relatorios")
+def relatorios_page(request: Request, db: Session = Depends(get_db)):
+    user = _get_user(request, db)
+    if not user or user.perfil != "admin":
+        return RedirectResponse(PERFIL_PAGINAS.get(user.perfil, "/login") if user else "/login", status_code=302)
+    return templates.TemplateResponse(request, "relatorios.html")
 
 
 # ── WebSocket ─────────────────────────────────────────────────────────────────

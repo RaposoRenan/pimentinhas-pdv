@@ -1,0 +1,426 @@
+{% extends "base.html" %}
+{% block title %}Estatísticas{% endblock %}
+
+{% block content %}
+
+<!-- ── Cabeçalho e filtros ───────────────────────────────────────────────── -->
+<div class="d-flex flex-wrap align-items-center gap-2 mb-4">
+  <h4 class="mb-0 d-flex align-items-center gap-2">
+    <i class="bi bi-bar-chart-fill text-danger"></i>
+    Estatísticas de Distribuição
+  </h4>
+
+  <div class="ms-auto d-flex flex-wrap align-items-center gap-2">
+    <div class="input-group input-group-sm" style="width:auto">
+      <span class="input-group-text bg-white"><i class="bi bi-calendar-range"></i></span>
+      <input type="date" id="data-inicio" class="form-control" style="width:145px">
+      <span class="input-group-text bg-white text-muted">até</span>
+      <input type="date" id="data-fim" class="form-control" style="width:145px">
+    </div>
+    <button class="btn btn-danger btn-sm" onclick="carregar()">
+      <i class="bi bi-search me-1"></i>Filtrar
+    </button>
+    <a id="btn-exportar" href="/api/relatorios/exportar" class="btn btn-success btn-sm">
+      <i class="bi bi-file-earmark-excel me-1"></i>Exportar Excel
+    </a>
+  </div>
+</div>
+
+<!-- ── Loading e estado vazio ───────────────────────────────────────────── -->
+<div id="estado-loading" class="text-center py-5 d-none">
+  <div class="spinner-border text-danger" role="status"></div>
+  <p class="mt-2 text-muted">Carregando dados...</p>
+</div>
+<div id="estado-vazio" class="text-center py-5 d-none">
+  <i class="bi bi-inbox fs-1 text-muted d-block mb-2"></i>
+  <p class="text-muted">Nenhum dado encontrado para o período selecionado.</p>
+</div>
+
+<!-- ── Dashboard ────────────────────────────────────────────────────────── -->
+<div id="dashboard">
+
+  <!-- KPI Cards -->
+  <div class="row g-3 mb-4" id="kpi-cards"></div>
+
+  <!-- Linha 1: Categoria + Pagamentos -->
+  <div class="row g-3 mb-3">
+    <div class="col-lg-7">
+      <div class="card shadow-sm h-100">
+        <div class="card-header bg-white fw-semibold border-bottom-0 pt-3 pb-0">
+          <i class="bi bi-bar-chart me-1 text-danger"></i>Consumo por Categoria
+        </div>
+        <div class="card-body pt-2"><canvas id="chart-categoria"></canvas></div>
+      </div>
+    </div>
+    <div class="col-lg-5">
+      <div class="card shadow-sm h-100">
+        <div class="card-header bg-white fw-semibold border-bottom-0 pt-3 pb-0">
+          <i class="bi bi-pie-chart me-1 text-danger"></i>Formas de Pagamento
+        </div>
+        <div class="card-body pt-2 d-flex align-items-center justify-content-center">
+          <canvas id="chart-pagamento" style="max-height:260px"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Linha 2: Horários de Pico (largura total) -->
+  <div class="row g-3 mb-3">
+    <div class="col-12">
+      <div class="card shadow-sm">
+        <div class="card-header bg-white fw-semibold border-bottom-0 pt-3 pb-0">
+          <i class="bi bi-clock me-1 text-danger"></i>Horários de Pico — pedidos e itens por hora do dia
+        </div>
+        <div class="card-body pt-2"><canvas id="chart-horario" style="max-height:200px"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Linha 3: Top itens + Por mesa -->
+  <div class="row g-3 mb-3">
+    <div class="col-lg-7">
+      <div class="card shadow-sm h-100">
+        <div class="card-header bg-white fw-semibold border-bottom-0 pt-3 pb-0">
+          <i class="bi bi-trophy me-1 text-danger"></i>Top 10 Itens Mais Vendidos
+        </div>
+        <div class="card-body pt-2"><canvas id="chart-itens"></canvas></div>
+      </div>
+    </div>
+    <div class="col-lg-5">
+      <div class="card shadow-sm h-100">
+        <div class="card-header bg-white fw-semibold border-bottom-0 pt-3 pb-0">
+          <i class="bi bi-grid-3x3-gap me-1 text-danger"></i>Receita por Mesa
+        </div>
+        <div class="card-body pt-2"><canvas id="chart-mesa"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Linha 4: Tabela de ranking completo -->
+  <div class="row g-3">
+    <div class="col-12">
+      <div class="card shadow-sm">
+        <div class="card-header bg-white fw-semibold border-bottom-0 pt-3 pb-0 d-flex align-items-center justify-content-between">
+          <span><i class="bi bi-list-ol me-1 text-danger"></i>Ranking Completo de Itens</span>
+          <span id="badge-total-itens" class="badge bg-secondary"></span>
+        </div>
+        <div class="card-body pt-2 p-0">
+          <div class="table-responsive">
+            <table class="table table-sm table-hover mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th class="ps-3">#</th>
+                  <th>Item</th>
+                  <th>Categoria</th>
+                  <th class="text-center">Qtd Vendida</th>
+                  <th class="text-end pe-3">Receita</th>
+                </tr>
+              </thead>
+              <tbody id="tabela-ranking"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div><!-- /dashboard -->
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script>
+// ── Configuração global do Chart.js ────────────────────────────────────────
+Chart.defaults.font.family = "'Segoe UI', system-ui, sans-serif";
+Chart.defaults.font.size   = 13;
+Chart.defaults.color       = '#6b7280';
+Chart.defaults.plugins.legend.labels.usePointStyle = true;
+
+const VERMELHO = '#C0392B';
+const PALETA   = ['#C0392B','#E67E22','#27AE60','#2980B9','#8E44AD',
+                  '#16A085','#F39C12','#D35400','#1ABC9C','#2C3E50'];
+const PALETA_A = PALETA.map(c => c + 'CC'); // com transparência
+
+let charts = {};
+
+function destroyCharts() {
+  Object.values(charts).forEach(c => c.destroy());
+  charts = {};
+}
+
+// ── Datas padrão (últimos 30 dias) ─────────────────────────────────────────
+function setDefaultDates() {
+  const hoje = new Date();
+  const ini  = new Date(hoje);
+  ini.setDate(ini.getDate() - 30);
+  document.getElementById('data-fim').value    = hoje.toISOString().split('T')[0];
+  document.getElementById('data-inicio').value = ini.toISOString().split('T')[0];
+}
+
+// ── Link de exportação segue os filtros ────────────────────────────────────
+function atualizarLinkExportar() {
+  const ini = document.getElementById('data-inicio').value;
+  const fim = document.getElementById('data-fim').value;
+  const p   = [];
+  if (ini) p.push('data_inicio=' + ini);
+  if (fim) p.push('data_fim='    + fim);
+  document.getElementById('btn-exportar').href =
+    '/api/relatorios/exportar' + (p.length ? '?' + p.join('&') : '');
+}
+
+// ── KPI Cards ──────────────────────────────────────────────────────────────
+function renderKPIs(kpis) {
+  const brl = v => 'R$ ' + Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+  const cards = [
+    { label: 'Total de Pedidos',  value: kpis.total_pedidos,  icon: 'receipt',        cor: 'danger',  fmt: v => v },
+    { label: 'Receita Total',     value: kpis.receita_total,  icon: 'cash-coin',      cor: 'success', fmt: brl   },
+    { label: 'Ticket Médio',      value: kpis.ticket_medio,   icon: 'graph-up-arrow', cor: 'primary', fmt: brl   },
+    { label: 'Itens Vendidos',    value: kpis.itens_vendidos, icon: 'bag-check',      cor: 'warning', fmt: v => v },
+  ];
+  document.getElementById('kpi-cards').innerHTML = cards.map(c => `
+    <div class="col-sm-6 col-xl-3">
+      <div class="card border-0 shadow-sm">
+        <div class="card-body d-flex align-items-center gap-3 py-3">
+          <div class="rounded-3 bg-${c.cor} bg-opacity-10 d-flex align-items-center justify-content-center"
+               style="width:52px;height:52px;flex-shrink:0">
+            <i class="bi bi-${c.icon} fs-3 text-${c.cor}"></i>
+          </div>
+          <div>
+            <div class="text-muted small lh-1 mb-1">${c.label}</div>
+            <div class="fw-bold fs-5 lh-1">${c.fmt(c.value)}</div>
+          </div>
+        </div>
+      </div>
+    </div>`).join('');
+}
+
+// ── Gráfico: Consumo por Categoria (barras duplas) ────────────────────────
+function renderCategoria(dados) {
+  charts.categoria = new Chart(document.getElementById('chart-categoria'), {
+    type: 'bar',
+    data: {
+      labels: dados.map(d => d.categoria),
+      datasets: [
+        {
+          label: 'Qtd Vendida',
+          data: dados.map(d => d.quantidade),
+          backgroundColor: VERMELHO + 'CC',
+          borderRadius: 5,
+          yAxisID: 'y',
+        },
+        {
+          label: 'Receita (R$)',
+          data: dados.map(d => d.receita),
+          backgroundColor: '#E67E22CC',
+          borderRadius: 5,
+          yAxisID: 'y2',
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { position: 'top' } },
+      scales: {
+        y:  { beginAtZero: true, title: { display: true, text: 'Quantidade' } },
+        y2: {
+          beginAtZero: true,
+          position: 'right',
+          title: { display: true, text: 'Receita (R$)' },
+          grid: { drawOnChartArea: false },
+        },
+      },
+    },
+  });
+}
+
+// ── Gráfico: Formas de Pagamento (rosca) ──────────────────────────────────
+function renderPagamento(dados) {
+  const labels = {
+    dinheiro: 'Dinheiro', cartao_credito: 'Cartão Crédito',
+    cartao_debito: 'Cartão Débito', pix: 'PIX',
+  };
+  charts.pagamento = new Chart(document.getElementById('chart-pagamento'), {
+    type: 'doughnut',
+    data: {
+      labels: dados.map(d => labels[d.forma] || d.forma),
+      datasets: [{
+        data: dados.map(d => d.total),
+        backgroundColor: PALETA,
+        hoverOffset: 10,
+        borderWidth: 2,
+      }],
+    },
+    options: {
+      responsive: true,
+      cutout: '60%',
+      plugins: {
+        legend: { position: 'bottom' },
+        tooltip: {
+          callbacks: {
+            label: ctx => ` R$ ${Number(ctx.parsed).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
+          },
+        },
+      },
+    },
+  });
+}
+
+// ── Gráfico: Horários de Pico (linhas com área) ───────────────────────────
+function renderHorario(dados) {
+  const horas        = Array.from({ length: 24 }, (_, i) => `${String(i).padStart(2,'0')}h`);
+  const pedidosPorH  = Array(24).fill(0);
+  const itensPorH    = Array(24).fill(0);
+  dados.forEach(d => { pedidosPorH[d.hora] = d.pedidos; itensPorH[d.hora] = d.itens; });
+
+  charts.horario = new Chart(document.getElementById('chart-horario'), {
+    type: 'line',
+    data: {
+      labels: horas,
+      datasets: [
+        {
+          label: 'Pedidos',
+          data: pedidosPorH,
+          borderColor: VERMELHO,
+          backgroundColor: VERMELHO + '25',
+          fill: true, tension: 0.4, pointRadius: 3,
+          yAxisID: 'y',
+        },
+        {
+          label: 'Itens Servidos',
+          data: itensPorH,
+          borderColor: '#E67E22',
+          backgroundColor: '#E67E2225',
+          fill: true, tension: 0.4, pointRadius: 3,
+          yAxisID: 'y2',
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { position: 'top' } },
+      scales: {
+        x:  { grid: { display: false } },
+        y:  { beginAtZero: true, title: { display: true, text: 'Pedidos' } },
+        y2: {
+          beginAtZero: true,
+          position: 'right',
+          title: { display: true, text: 'Itens' },
+          grid: { drawOnChartArea: false },
+        },
+      },
+    },
+  });
+}
+
+// ── Gráfico: Top 10 Itens (barras horizontais) ────────────────────────────
+function renderItens(dados) {
+  const top10 = dados.slice(0, 10).reverse();
+  charts.itens = new Chart(document.getElementById('chart-itens'), {
+    type: 'bar',
+    data: {
+      labels: top10.map(d => d.item_nome),
+      datasets: [{
+        label: 'Qtd Vendida',
+        data: top10.map(d => d.quantidade),
+        backgroundColor: [...PALETA_A].reverse(),
+        borderRadius: 4,
+      }],
+    },
+    options: {
+      indexAxis: 'y',
+      responsive: true,
+      plugins: { legend: { display: false } },
+      scales: { x: { beginAtZero: true } },
+    },
+  });
+}
+
+// ── Gráfico: Receita por Mesa (barras verticais) ──────────────────────────
+function renderMesa(dados) {
+  const top = dados.slice(0, 10);
+  charts.mesa = new Chart(document.getElementById('chart-mesa'), {
+    type: 'bar',
+    data: {
+      labels: top.map(d => `Mesa ${d.mesa}`),
+      datasets: [{
+        label: 'Receita (R$)',
+        data: top.map(d => d.receita),
+        backgroundColor: VERMELHO + 'BB',
+        borderRadius: 4,
+      }],
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { display: false } },
+      scales: { y: { beginAtZero: true } },
+    },
+  });
+}
+
+// ── Tabela de Ranking ─────────────────────────────────────────────────────
+function renderTabela(dados) {
+  document.getElementById('badge-total-itens').textContent = dados.length + ' itens';
+  const brl = v => 'R$ ' + Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+  document.getElementById('tabela-ranking').innerHTML = dados.map((d, i) => `
+    <tr>
+      <td class="ps-3 text-muted">${i + 1}</td>
+      <td class="fw-semibold">${d.item_nome}</td>
+      <td><span class="badge bg-secondary bg-opacity-25 text-dark">${d.categoria_nome}</span></td>
+      <td class="text-center">${d.quantidade}</td>
+      <td class="text-end pe-3 text-success fw-semibold">${brl(d.receita)}</td>
+    </tr>`).join('');
+}
+
+// ── Carregamento principal ────────────────────────────────────────────────
+async function carregar() {
+  const ini = document.getElementById('data-inicio').value;
+  const fim = document.getElementById('data-fim').value;
+  const p   = [];
+  if (ini) p.push('data_inicio=' + ini);
+  if (fim) p.push('data_fim='    + fim);
+  const url = '/api/relatorios/resumo' + (p.length ? '?' + p.join('&') : '');
+
+  atualizarLinkExportar();
+
+  document.getElementById('estado-loading').classList.remove('d-none');
+  document.getElementById('estado-vazio').classList.add('d-none');
+  document.getElementById('dashboard').style.visibility = 'hidden';
+
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const d = await res.json();
+
+    destroyCharts();
+
+    // Sem dados
+    if (!d.kpis.total_pedidos) {
+      document.getElementById('estado-loading').classList.add('d-none');
+      document.getElementById('estado-vazio').classList.remove('d-none');
+      return;
+    }
+
+    renderKPIs(d.kpis);
+    if (d.por_categoria.length)   renderCategoria(d.por_categoria);
+    if (d.formas_pagamento.length) renderPagamento(d.formas_pagamento);
+    if (d.horarios_pico.length)   renderHorario(d.horarios_pico);
+    if (d.ranking_itens.length) {
+      renderItens(d.ranking_itens);
+      renderTabela(d.ranking_itens);
+    }
+    if (d.por_mesa.length) renderMesa(d.por_mesa);
+
+    document.getElementById('dashboard').style.visibility = 'visible';
+  } catch (err) {
+    console.error('Erro ao carregar relatório:', err);
+  } finally {
+    document.getElementById('estado-loading').classList.add('d-none');
+  }
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────
+setDefaultDates();
+carregar();
+</script>
+{% endblock %}

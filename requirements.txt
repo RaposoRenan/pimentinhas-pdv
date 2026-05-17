@@ -7,3 +7,4 @@ python-escpos
 pyserial
 aiofiles
 bcrypt
+openpyxl>=3.1

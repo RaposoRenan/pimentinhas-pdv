@@ -1,0 +1,278 @@
+{% extends "base.html" %}
+{% block title %}Admin{% endblock %}
+
+{% block content %}
+<h4 class="mb-3"><i class="bi bi-gear-fill me-2"></i>Painel Administrativo</h4>
+
+<!-- Atalhos rápidos -->
+<div class="row g-2 mb-4">
+  <div class="col-6 col-sm-3">
+    <a href="/atendente" class="card text-center p-3 text-decoration-none text-dark border-0 shadow-sm h-100 d-flex flex-column align-items-center justify-content-center gap-1">
+      <i class="bi bi-person-raised-hand fs-2 text-primary"></i>
+      <span class="small fw-semibold">Atendente</span>
+    </a>
+  </div>
+  <div class="col-6 col-sm-3">
+    <a href="/cozinha" class="card text-center p-3 text-decoration-none text-dark border-0 shadow-sm h-100 d-flex flex-column align-items-center justify-content-center gap-1">
+      <i class="bi bi-egg-fried fs-2 text-warning"></i>
+      <span class="small fw-semibold">Cozinha</span>
+    </a>
+  </div>
+  <div class="col-6 col-sm-3">
+    <a href="/caixa" class="card text-center p-3 text-decoration-none text-dark border-0 shadow-sm h-100 d-flex flex-column align-items-center justify-content-center gap-1">
+      <i class="bi bi-cash-stack fs-2 text-success"></i>
+      <span class="small fw-semibold">Caixa</span>
+    </a>
+  </div>
+  <div class="col-6 col-sm-3">
+    <a href="/relatorios" class="card text-center p-3 text-decoration-none text-dark border-0 shadow-sm h-100 d-flex flex-column align-items-center justify-content-center gap-1">
+      <i class="bi bi-bar-chart-fill fs-2 text-danger"></i>
+      <span class="small fw-semibold">Estatísticas</span>
+    </a>
+  </div>
+</div>
+
+<div class="row g-3">
+
+  <!-- IMPRESSORA: STATUS E TESTE -->
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header fw-bold"><i class="bi bi-printer me-1"></i>Impressora</div>
+      <div class="card-body">
+        <div id="status-impressora" class="alert alert-secondary py-2">Verificando...</div>
+        <div class="d-flex gap-2 mb-3">
+          <button class="btn btn-outline-primary btn-sm" onclick="verificarStatus()">
+            <i class="bi bi-arrow-clockwise"></i> Atualizar Status
+          </button>
+          <button class="btn btn-outline-success btn-sm" onclick="testarImpressora()">
+            <i class="bi bi-printer"></i> Imprimir Teste
+          </button>
+        </div>
+        <hr>
+        <p class="fw-semibold mb-2">Reconfigurar Impressora</p>
+        <form id="form-reconfigurar">
+          <div class="mb-2">
+            <label class="form-label small">Tipo</label>
+            <select name="tipo" class="form-select form-select-sm" onchange="toggleCampos(this.value)">
+              <option value="none">none — Sem impressora (apenas log)</option>
+              <option value="windows">windows — Driver Windows</option>
+              <option value="serial">serial — Bluetooth / Serial (COM)</option>
+            </select>
+          </div>
+          <div id="campo-nome" class="mb-2 d-none">
+            <label class="form-label small">Nome da Impressora (exato como aparece no Windows)</label>
+            <input type="text" name="nome" class="form-control form-control-sm" placeholder="Ex: KNUP KP-1025">
+          </div>
+          <div id="campo-porta" class="mb-2 d-none">
+            <label class="form-label small">Porta COM</label>
+            <input type="text" name="porta" class="form-control form-control-sm" placeholder="Ex: COM3">
+          </div>
+          <div id="campo-baud" class="mb-2 d-none">
+            <label class="form-label small">Baudrate</label>
+            <input type="number" name="baudrate" class="form-control form-control-sm" value="9600">
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm">Salvar Configuração</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- FILA DE FALHAS -->
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header fw-bold d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-exclamation-triangle me-1"></i>Fila de Falhas de Impressão</span>
+        <button class="btn btn-outline-secondary btn-sm" onclick="carregarFila()">
+          <i class="bi bi-arrow-clockwise"></i>
+        </button>
+      </div>
+      <div class="card-body" id="fila-container">Carregando...</div>
+    </div>
+  </div>
+
+  <!-- USUÁRIOS -->
+  <div class="col-12">
+    <div class="card">
+      <div class="card-header fw-bold"><i class="bi bi-people me-1"></i>Usuários</div>
+      <div class="card-body">
+        <div class="row g-3">
+          <div class="col-lg-8">
+            <div id="tabela-usuarios">Carregando...</div>
+          </div>
+          <div class="col-lg-4">
+            <p class="fw-semibold">Novo Usuário</p>
+            <form id="form-usuario">
+              <div class="mb-2">
+                <label class="form-label small">Nome completo</label>
+                <input type="text" name="nome" class="form-control form-control-sm" required>
+              </div>
+              <div class="mb-2">
+                <label class="form-label small">Username</label>
+                <input type="text" name="username" class="form-control form-control-sm" required>
+              </div>
+              <div class="mb-2">
+                <label class="form-label small">Senha</label>
+                <input type="password" name="senha" class="form-control form-control-sm" required>
+              </div>
+              <div class="mb-3">
+                <label class="form-label small">Perfil</label>
+                <select name="perfil" class="form-select form-select-sm" required>
+                  <option value="atendente">Atendente</option>
+                  <option value="cozinha">Cozinha</option>
+                  <option value="caixa">Caixa</option>
+                  <option value="admin">Admin</option>
+                </select>
+              </div>
+              <button type="submit" class="btn btn-success btn-sm w-100">
+                <i class="bi bi-person-plus"></i> Criar Usuário
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const toast = (msg, tipo = 'success') => {
+  const el = Object.assign(document.createElement('div'), {
+    className: `alert alert-${tipo} position-fixed bottom-0 end-0 m-3 shadow`,
+    textContent: msg,
+    style: 'z-index:9999; min-width:260px'
+  });
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 3500);
+};
+
+async function verificarStatus() {
+  const res = await fetch('/api/impressora/status');
+  const d = await res.json();
+  const el = document.getElementById('status-impressora');
+  el.className = `alert py-2 alert-${d.online ? 'success' : 'danger'}`;
+  el.innerHTML = `<i class="bi bi-${d.online ? 'check-circle' : 'x-circle'} me-1"></i>${d.mensagem} <span class="text-muted small">(tipo: ${d.tipo})</span>`;
+}
+
+async function testarImpressora() {
+  const res = await fetch('/api/impressora/teste', { method: 'POST' });
+  const d = await res.json();
+  toast(d.mensagem || d.detail, res.ok ? 'success' : 'danger');
+}
+
+function toggleCampos(tipo) {
+  document.getElementById('campo-nome').classList.toggle('d-none', tipo !== 'windows');
+  document.getElementById('campo-porta').classList.toggle('d-none', tipo !== 'serial');
+  document.getElementById('campo-baud').classList.toggle('d-none', tipo !== 'serial');
+}
+
+document.getElementById('form-reconfigurar').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const body = {
+    tipo: f.get('tipo'),
+    nome: f.get('nome') || '',
+    porta: f.get('porta') || '',
+    baudrate: parseInt(f.get('baudrate')) || 9600
+  };
+  const res = await fetch('/api/impressora/reconfigurar', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  const d = await res.json();
+  toast(d.mensagem || d.detail, res.ok ? 'success' : 'danger');
+  if (res.ok) verificarStatus();
+});
+
+async function carregarFila() {
+  const res = await fetch('/api/impressora/fila');
+  const d = await res.json();
+  const el = document.getElementById('fila-container');
+  if (!d.total) {
+    el.innerHTML = '<p class="text-success mb-0"><i class="bi bi-check-circle me-1"></i>Nenhuma falha na fila.</p>';
+    return;
+  }
+  el.innerHTML = d.jobs.map(j => `
+    <div class="border rounded p-2 mb-2 small">
+      <div class="d-flex justify-content-between align-items-center">
+        <div>
+          <strong>#${j.id}</strong> — ${j.tipo}
+          <span class="text-muted ms-2">${j.falhou_em}</span>
+          <span class="badge bg-warning text-dark ms-1">${j.tentativas} tentativa(s)</span>
+        </div>
+        <button class="btn btn-warning btn-sm" onclick="reimprimir(${j.id})">
+          <i class="bi bi-printer"></i> Reimprimir
+        </button>
+      </div>
+    </div>`).join('');
+}
+
+async function reimprimir(id) {
+  const res = await fetch(`/api/impressora/fila/${id}/reimprimir`, { method: 'POST' });
+  const d = await res.json();
+  toast(d.mensagem, d.ok ? 'success' : 'warning');
+  if (d.ok) carregarFila();
+}
+
+async function carregarUsuarios() {
+  const res = await fetch('/api/usuarios');
+  const lista = await res.json();
+  document.getElementById('tabela-usuarios').innerHTML = `
+    <table class="table table-sm table-hover">
+      <thead class="table-light">
+        <tr><th>Nome</th><th>Username</th><th>Perfil</th><th>Status</th><th></th></tr>
+      </thead>
+      <tbody>
+        ${lista.map(u => `
+          <tr class="${u.ativo ? '' : 'text-muted'}">
+            <td>${u.nome}</td>
+            <td>${u.username}</td>
+            <td><span class="badge bg-secondary">${u.perfil}</span></td>
+            <td>${u.ativo
+              ? '<span class="badge bg-success">Ativo</span>'
+              : '<span class="badge bg-danger">Inativo</span>'}</td>
+            <td>${u.ativo
+              ? `<button class="btn btn-outline-danger btn-sm py-0" onclick="desativar(${u.id}, '${u.username}')">
+                   <i class="bi bi-person-x"></i>
+                 </button>`
+              : ''}</td>
+          </tr>`).join('')}
+      </tbody>
+    </table>`;
+}
+
+document.getElementById('form-usuario').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const body = {
+    nome: f.get('nome'),
+    username: f.get('username'),
+    senha: f.get('senha'),
+    perfil: f.get('perfil')
+  };
+  const res = await fetch('/api/usuarios', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  const d = await res.json();
+  toast(d.ok ? `Usuário '${d.username}' criado!` : d.detail, res.ok ? 'success' : 'danger');
+  if (res.ok) { e.target.reset(); carregarUsuarios(); }
+});
+
+async function desativar(id, username) {
+  if (!confirm(`Desativar o usuário '${username}'?`)) return;
+  const res = await fetch(`/api/usuarios/${id}`, { method: 'DELETE' });
+  const d = await res.json();
+  toast(d.mensagem || d.detail, res.ok ? 'success' : 'danger');
+  if (res.ok) carregarUsuarios();
+}
+
+verificarStatus();
+carregarFila();
+carregarUsuarios();
+</script>
+{% endblock %}

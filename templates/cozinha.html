@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block title %}Cozinha{% endblock %}
+
+{% block content %}
+<div class="d-flex align-items-center gap-3 mb-3">
+  <h4 class="mb-0 d-flex align-items-center gap-2">
+    <img src="/static/images/denis.png" alt="" style="height:32px; width:32px; object-fit:contain" onerror="this.style.display='none'">
+    Cozinha
+  </h4>
+  <span id="badge-ws" class="badge bg-danger">Desconectado</span>
+  <button class="btn btn-outline-secondary btn-sm ms-auto" onclick="carregarPedidos()">
+    <i class="bi bi-arrow-clockwise"></i> Atualizar
+  </button>
+</div>
+<div id="pedidos-container" class="row g-3"></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function carregarPedidos() {
+  const res = await fetch('/api/pedidos');
+  const pedidos = await res.json();
+  const ativos = pedidos.filter(p => ['aberto', 'em_preparo'].includes(p.status));
+  const el = document.getElementById('pedidos-container');
+
+  if (!ativos.length) {
+    el.innerHTML = `
+      <div class="col text-center text-muted py-5">
+        <i class="bi bi-check-circle fs-1 d-block mb-2 text-success"></i>
+        Nenhum pedido em aberto no momento.
+      </div>`;
+    return;
+  }
+
+  const agora = new Date();
+  el.innerHTML = ativos.map(p => {
+    const criado = new Date(p.criado_em);
+    const mins = Math.floor((agora - criado) / 60000);
+    const borda = p.status === 'aberto' ? 'warning' : 'success';
+    const badgeCor = p.status === 'aberto' ? 'warning text-dark' : 'success';
+
+    return `
+      <div class="col-sm-6 col-lg-4">
+        <div class="card border-${borda} h-100">
+          <div class="card-header d-flex justify-content-between align-items-center fw-bold">
+            <span>Mesa ${p.mesa_numero} &nbsp;·&nbsp; Pedido #${p.id}</span>
+            <span class="badge bg-${badgeCor}">${p.status.replace('_', ' ')}</span>
+          </div>
+          <div class="card-body">
+            <ul class="list-unstyled mb-2">
+              ${p.itens.map(i => `
+                <li class="mb-1">
+                  <strong>${i.quantidade}x</strong> ${i.nome}
+                  ${i.observacao
+                    ? `<br><small class="text-danger ms-3"><i class="bi bi-arrow-return-right"></i> ${i.observacao}</small>`
+                    : ''}
+                </li>`).join('')}
+            </ul>
+            <small class="text-muted"><i class="bi bi-clock me-1"></i>${mins} min atrás</small>
+          </div>
+          <div class="card-footer p-2">
+            ${p.status === 'aberto' ? `
+              <button class="btn btn-warning w-100 fw-bold" onclick="avancarStatus(${p.id}, 'em_preparo')">
+                <img src="/static/images/denis.png" alt="" style="height:20px;width:20px;object-fit:contain;vertical-align:middle" onerror="this.style.display='none'"> Iniciar Preparo
+              </button>` : `
+              <button class="btn btn-success w-100 fw-bold" onclick="avancarStatus(${p.id}, 'pronto')">
+                <i class="bi bi-check-lg me-1"></i> Marcar como Pronto
+              </button>`}
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+async function avancarStatus(id, novoStatus) {
+  await fetch(`/api/pedidos/${id}/status`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status: novoStatus })
+  });
+  carregarPedidos();
+}
+
+carregarPedidos();
+
+// WebSocket para receber novos pedidos em tempo real
+const protocolo = location.protocol === 'https:' ? 'wss' : 'ws';
+let ws;
+
+function conectarWS() {
+  ws = new WebSocket(`${protocolo}://${location.host}/ws?room=cozinha`);
+
+  ws.onopen = () => {
+    const badge = document.getElementById('badge-ws');
+    badge.className = 'badge bg-success';
+    badge.textContent = 'Conectado';
+  };
+
+  ws.onclose = () => {
+    const badge = document.getElementById('badge-ws');
+    badge.className = 'badge bg-danger';
+    badge.textContent = 'Desconectado';
+    // Tenta reconectar após 3 segundos
+    setTimeout(conectarWS, 3000);
+  };
+
+  ws.onmessage = e => {
+    const d = JSON.parse(e.data);
+    if (['novo_pedido', 'pedido_atualizado', 'pedido_cancelado'].includes(d.evento)) {
+      carregarPedidos();
+    }
+  };
+}
+
+conectarWS();
+</script>
+{% endblock %}

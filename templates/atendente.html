@@ -1,0 +1,359 @@
+{% extends "base.html" %}
+{% block title %}Atendente{% endblock %}
+
+{% block content %}
+<style>
+  /* Telas de step 2 e 3 cobrem toda a viewport */
+  .tela-cheia {
+    position: fixed; inset: 0; z-index: 1050;
+    background: #f8f9fa;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .tela-scroll {
+    position: fixed; inset: 0; z-index: 1051;
+    background: #f8f9fa; overflow-y: auto;
+  }
+  /* Remove scrollbar visual nas abas de categoria */
+  .abas-categoria { scrollbar-width: none; -ms-overflow-style: none; }
+  .abas-categoria::-webkit-scrollbar { display: none; }
+</style>
+
+<div x-data="atendente()" x-init="init()">
+
+  <!-- Toast de sucesso -->
+  <div x-show="sucesso" x-transition
+       style="position:fixed; top:72px; left:50%; transform:translateX(-50%); z-index:9999; white-space:nowrap">
+    <div class="alert alert-success shadow fw-semibold py-2 px-4 mb-0 rounded-pill">
+      <span x-text="msg_sucesso"></span>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════════════════
+       STEP 1 — Grade de Mesas
+  ═══════════════════════════════════════════════════════════ -->
+  <div x-show="step === 1">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <div>
+        <h4 class="mb-0 fw-bold">Selecione a Mesa</h4>
+        <small class="text-muted">Verde = livre &nbsp;|&nbsp; Vermelho = ocupada</small>
+      </div>
+      <button @click="carregar_mesas()" class="btn btn-outline-secondary btn-sm">
+        ↻ Atualizar
+      </button>
+    </div>
+
+    <div class="row row-cols-5 row-cols-sm-8 row-cols-md-10 g-2">
+      <template x-for="mesa in mesas" :key="mesa.numero">
+        <div class="col">
+          <button
+            @click="selecionar_mesa(mesa)"
+            :class="mesa.status === 'livre' ? 'btn-success' : 'btn-danger'"
+            class="btn w-100 py-3 d-flex flex-column align-items-center rounded-3 shadow-sm">
+            <span class="fs-5 fw-bold lh-1" x-text="mesa.numero"></span>
+            <small x-show="mesa.total_aberto > 0" class="opacity-75 mt-1"
+                   x-text="'R$' + mesa.total_aberto.toFixed(0)"></small>
+          </button>
+        </div>
+      </template>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════════════════
+       STEP 2 — Cardápio (tela cheia)
+  ═══════════════════════════════════════════════════════════ -->
+  <div x-show="step === 2" class="tela-cheia">
+
+    <!-- Cabeçalho -->
+    <div class="bg-white border-bottom px-3 py-3 d-flex align-items-center gap-3 shadow-sm flex-shrink-0">
+      <button @click="step = 1; mesa_sel = null"
+              class="btn btn-link text-danger p-0 fs-3 lh-1 text-decoration-none">
+        ←
+      </button>
+      <div>
+        <div class="fw-bold lh-1" x-text="'Mesa ' + mesa_sel?.numero"></div>
+        <small class="text-muted"
+               x-text="mesa_sel?.status === 'ocupada' ? 'Mesa já tem pedidos em aberto' : 'Mesa livre'"></small>
+      </div>
+    </div>
+
+    <!-- Abas de categoria (scroll horizontal) -->
+    <div class="bg-white border-bottom px-3 py-2 d-flex gap-2 overflow-x-auto abas-categoria flex-shrink-0">
+      <template x-for="cat in categorias" :key="cat.id">
+        <button
+          @click="categoria_ativa = cat.id"
+          :class="categoria_ativa === cat.id ? 'btn-danger' : 'btn-outline-secondary'"
+          class="btn btn-sm rounded-pill flex-shrink-0"
+          x-text="cat.nome">
+        </button>
+      </template>
+    </div>
+
+    <!-- Lista de itens (scrollável, com espaço para o botão flutuante) -->
+    <div class="flex-grow-1 overflow-y-auto p-3" style="padding-bottom: 88px">
+      <template x-for="item in itens_categoria" :key="item.id">
+        <div class="card mb-2 border shadow-sm rounded-3">
+          <div class="card-body py-2 px-3 d-flex align-items-center gap-3">
+            <div class="flex-grow-1" style="min-width:0">
+              <div class="fw-semibold text-truncate" x-text="item.nome"></div>
+              <div class="text-danger fw-bold small"
+                   x-text="'R$ ' + item.preco.toFixed(2).replace('.', ',')"></div>
+            </div>
+            <div class="d-flex align-items-center gap-2 flex-shrink-0">
+
+              <!-- Botão − (só aparece quando há quantidade no carrinho) -->
+              <template x-if="quantidade_no_carrinho(item.id) > 0">
+                <button @click="remover_item(item.id)"
+                        class="rounded-circle border-0 d-flex align-items-center justify-content-center fw-bold fs-5"
+                        style="width:36px; height:36px; background:#ffe0e0; color:#b91c1c; cursor:pointer">
+                  −
+                </button>
+              </template>
+
+              <!-- Quantidade atual -->
+              <span x-show="quantidade_no_carrinho(item.id) > 0"
+                    class="fw-bold text-center"
+                    style="min-width:22px"
+                    x-text="quantidade_no_carrinho(item.id)"></span>
+
+              <!-- Botão + -->
+              <button @click="adicionar_item(item)"
+                      class="btn btn-danger rounded-circle d-flex align-items-center justify-content-center fw-bold fs-5 shadow-sm"
+                      style="width:36px; height:36px">
+                +
+              </button>
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <div x-show="itens_categoria.length === 0" class="text-center text-muted py-5">
+        <i class="bi bi-slash-circle fs-1 d-block mb-2"></i>
+        Nenhum item disponível nesta categoria
+      </div>
+    </div>
+
+    <!-- Botão flutuante do carrinho -->
+    <div x-show="carrinho.length > 0"
+         class="position-absolute bottom-0 start-0 end-0 p-3 bg-white border-top shadow-lg">
+      <button @click="step = 3"
+              class="btn btn-danger w-100 py-3 fw-bold rounded-3 shadow d-flex justify-content-between align-items-center px-4">
+        <span class="badge bg-white text-danger fs-6 rounded-circle" x-text="total_itens"></span>
+        <span class="fs-6">Ver pedido</span>
+        <span x-text="'R$ ' + total_carrinho.toFixed(2).replace('.', ',')"></span>
+      </button>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════════════════
+       STEP 3 — Revisão e Confirmação (tela cheia)
+  ═══════════════════════════════════════════════════════════ -->
+  <div x-show="step === 3" class="tela-scroll">
+    <div class="mx-auto px-3 pb-4" style="max-width: 480px">
+
+      <!-- Cabeçalho -->
+      <div class="d-flex align-items-center gap-3 pt-3 mb-4">
+        <button @click="step = 2"
+                class="btn btn-link text-danger p-0 fs-3 lh-1 text-decoration-none">
+          ←
+        </button>
+        <h5 class="mb-0 fw-bold">
+          Pedido — Mesa <span x-text="mesa_sel?.numero"></span>
+        </h5>
+      </div>
+
+      <!-- Itens do carrinho -->
+      <template x-for="item in carrinho" :key="item.item_id">
+        <div class="card mb-2 border shadow-sm rounded-3">
+          <div class="card-body p-3">
+            <!-- Linha: nome + preço + controles -->
+            <div class="d-flex align-items-start justify-content-between gap-2 mb-2">
+              <div class="flex-grow-1" style="min-width:0">
+                <div class="fw-semibold" x-text="item.quantidade + 'x ' + item.nome"></div>
+                <div class="text-danger fw-bold small"
+                     x-text="'R$ ' + (item.preco * item.quantidade).toFixed(2).replace('.', ',')"></div>
+              </div>
+              <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                <button @click="remover_item(item.item_id)"
+                        class="rounded-circle border-0 d-flex align-items-center justify-content-center fw-bold"
+                        style="width:28px; height:28px; background:#f0f0f0; cursor:pointer">
+                  −
+                </button>
+                <span class="fw-bold text-center" style="min-width:18px; font-size:.9rem"
+                      x-text="item.quantidade"></span>
+                <button @click="adicionar_item_direto(item)"
+                        class="btn btn-danger rounded-circle d-flex align-items-center justify-content-center fw-bold"
+                        style="width:28px; height:28px">
+                  +
+                </button>
+                <button @click="remover_carrinho(item.item_id)"
+                        class="rounded-circle border-0 d-flex align-items-center justify-content-center ms-1"
+                        style="width:28px; height:28px; background:#fff0f0; color:#dc3545; cursor:pointer; font-size:.8rem">
+                  ✕
+                </button>
+              </div>
+            </div>
+            <!-- Campo de observação -->
+            <input type="text"
+                   x-model="item.observacao"
+                   placeholder="Observação (ex: sem cebola, bem passado...)"
+                   class="form-control form-control-sm">
+          </div>
+        </div>
+      </template>
+
+      <!-- Total -->
+      <div class="card border-danger mb-4" style="background: rgba(220,53,69,.07)">
+        <div class="card-body py-3 d-flex justify-content-between align-items-center">
+          <span class="fw-bold text-dark">Total do pedido</span>
+          <span class="fw-bold text-danger fs-4"
+                x-text="'R$ ' + total_carrinho.toFixed(2).replace('.', ',')"></span>
+        </div>
+      </div>
+
+      <!-- Botão confirmar -->
+      <button
+        @click="confirmar_pedido()"
+        :disabled="loading || carrinho.length === 0"
+        class="btn btn-danger w-100 py-3 fw-bold fs-5 rounded-3 shadow d-flex align-items-center justify-content-center gap-2">
+        <template x-if="!loading">
+          <span>🍔 Enviar para a Cozinha</span>
+        </template>
+        <template x-if="loading">
+          <span class="d-flex align-items-center gap-2">
+            <span class="spinner-border spinner-border-sm"></span>
+            Enviando...
+          </span>
+        </template>
+      </button>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function atendente() {
+  return {
+    step: 1,
+    mesa_sel: null,
+    categorias: [],
+    categoria_ativa: null,
+    mesas: [],
+    carrinho: [],
+    loading: false,
+    sucesso: false,
+    msg_sucesso: '',
+
+    get total_carrinho() {
+      return this.carrinho.reduce((s, i) => s + i.preco * i.quantidade, 0);
+    },
+    get total_itens() {
+      return this.carrinho.reduce((s, i) => s + i.quantidade, 0);
+    },
+    get itens_categoria() {
+      const cat = this.categorias.find(c => c.id === this.categoria_ativa);
+      return cat ? cat.itens.filter(i => i.disponivel) : [];
+    },
+
+    async init() {
+      await this.carregar_mesas();
+      const res = await fetch('/api/cardapio');
+      this.categorias = await res.json();
+      if (this.categorias.length) this.categoria_ativa = this.categorias[0].id;
+
+      // WebSocket: atualiza mesas em tempo real quando na tela de seleção
+      const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+      const ws = new WebSocket(`${proto}://${location.host}/ws?room=atendente`);
+      ws.onmessage = e => {
+        const d = JSON.parse(e.data);
+        if (['mesa_liberada', 'novo_pedido', 'pedido_cancelado'].includes(d.evento) && this.step === 1) {
+          this.carregar_mesas();
+        }
+      };
+    },
+
+    async carregar_mesas() {
+      const res = await fetch('/api/mesas');
+      this.mesas = await res.json();
+    },
+
+    selecionar_mesa(mesa) {
+      this.mesa_sel = mesa;
+      this.step = 2;
+    },
+
+    quantidade_no_carrinho(item_id) {
+      return this.carrinho.find(i => i.item_id === item_id)?.quantidade ?? 0;
+    },
+
+    adicionar_item(item) {
+      const ex = this.carrinho.find(i => i.item_id === item.id);
+      if (ex) { ex.quantidade++; }
+      else {
+        this.carrinho.push({
+          item_id: item.id, nome: item.nome,
+          preco: item.preco, quantidade: 1, observacao: ''
+        });
+      }
+    },
+
+    adicionar_item_direto(item) {
+      const ex = this.carrinho.find(i => i.item_id === item.item_id);
+      if (ex) ex.quantidade++;
+    },
+
+    remover_item(item_id) {
+      const ex = this.carrinho.find(i => i.item_id === item_id);
+      if (!ex) return;
+      if (ex.quantidade > 1) { ex.quantidade--; }
+      else { this.carrinho = this.carrinho.filter(i => i.item_id !== item_id); }
+    },
+
+    remover_carrinho(item_id) {
+      this.carrinho = this.carrinho.filter(i => i.item_id !== item_id);
+      if (this.carrinho.length === 0) this.step = 2;
+    },
+
+    async confirmar_pedido() {
+      if (!this.carrinho.length || this.loading) return;
+      this.loading = true;
+      try {
+        const res = await fetch('/api/pedidos', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mesa_numero: this.mesa_sel.numero,
+            itens: this.carrinho.map(i => ({
+              item_id: i.item_id,
+              quantidade: i.quantidade,
+              observacao: i.observacao
+            }))
+          })
+        });
+        if (res.ok) {
+          this.carrinho = [];
+          this.step = 1;
+          this.mesa_sel = null;
+          await this.carregar_mesas();
+          this.mostrar_sucesso('Pedido enviado para a cozinha! 🍔');
+        } else {
+          const err = await res.json();
+          alert('Erro: ' + (err.detail || 'Erro ao enviar pedido'));
+        }
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    mostrar_sucesso(msg) {
+      this.msg_sucesso = msg;
+      this.sucesso = true;
+      setTimeout(() => this.sucesso = false, 3000);
+    }
+  };
+}
+</script>
+<!-- Alpine.js deve ser carregado após a definição das funções -->
+<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+{% endblock %}
